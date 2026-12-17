@@ -1,6 +1,5 @@
 from django.db import migrations, models
 
-
 SERVICES = [
     {
         "icon": "Monitor",
@@ -20,7 +19,7 @@ SERVICES = [
         "icon": "Layers",
         "tag": "Full Stack",
         "title": "Full-Stack MVP Development",
-        "description": "Developing complete web applications using MERN stack with REST APIs, authentication, and database integration.",
+        "description": "Developing complete web applications using Django with REST APIs, authentication, and database integration.",
         "display_order": 2,
     },
     {
