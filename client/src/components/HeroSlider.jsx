@@ -23,6 +23,15 @@ const SOCIAL_ITEMS = [
   { label: 'Instagram', urlKey: 'instagram_url', Icon: ExternalLink },
 ]
 
+function LoadingStatus({ children, className = '' }) {
+  return (
+    <div role="status" aria-live="polite" className={className}>
+      <span className="sr-only">Loading hero content</span>
+      {children}
+    </div>
+  )
+}
+
 export default function HeroSlider() {
   const { profile, status: profileStatus, error: profileError } = usePortfolioProfile()
   const [slides, setSlides]       = useState([])
@@ -69,15 +78,23 @@ export default function HeroSlider() {
 
   /* ── Image block ─────────────────────────────────── */
   const imageBlock = useMemo(() => {
+    const placeholderClass = 'flex h-[300px] w-full max-w-[520px] items-center justify-center rounded-xl border border-white/8 bg-white/3 lg:h-[420px]'
     const placeholder = (content) => (
-      <div className="flex h-[300px] w-full max-w-[520px] items-center justify-center rounded-xl border border-white/8 bg-white/3 lg:h-[420px]">
+      <div className={placeholderClass}>
         {content}
       </div>
     )
 
-    if (status === 'loading') return placeholder(
-      <p className="text-xs text-zinc-500 animate-pulse">Loading…</p>
-    )
+    if (status === 'loading') {
+      return (
+        <LoadingStatus>
+          <div
+            aria-hidden="true"
+            className={`${placeholderClass} animate-pulse bg-zinc-200 dark:bg-zinc-800`}
+          />
+        </LoadingStatus>
+      )
+    }
 
     if (!activeSlide || !imageSrc || imgError) return placeholder(
       <p className="text-xs text-zinc-500">
@@ -115,6 +132,14 @@ export default function HeroSlider() {
                 {profile.is_available ? 'Available for work' : 'Currently unavailable'}
               </p>
             )}
+            {profileStatus === 'loading' && (
+              <LoadingStatus className="section-label mb-3">
+                <div
+                  aria-hidden="true"
+                  className="h-4 w-40 animate-pulse rounded bg-zinc-200 dark:bg-zinc-800"
+                />
+              </LoadingStatus>
+            )}
 
             {/* Headline */}
             <h1 className="text-4xl font-bold leading-[1.12] text-white sm:text-5xl lg:text-[3.5rem] animate-fade-up [animation-delay:80ms]">
@@ -131,7 +156,11 @@ export default function HeroSlider() {
 
             {/* Body */}
             {profileStatus === 'loading' ? (
-              <div className="mt-6 h-16 w-full max-w-xl animate-pulse rounded bg-white/5" aria-label="Loading profile" />
+              <LoadingStatus className="mt-6 max-w-xl">
+                <div aria-hidden="true" className="my-1.5 h-4 w-full animate-pulse rounded bg-zinc-200 dark:bg-zinc-800" />
+                <div aria-hidden="true" className="my-1.5 h-4 w-5/6 animate-pulse rounded bg-zinc-200 dark:bg-zinc-800" />
+                <div aria-hidden="true" className="my-1.5 h-4 w-2/3 animate-pulse rounded bg-zinc-200 dark:bg-zinc-800" />
+              </LoadingStatus>
             ) : (
               <p className="mt-6 text-[0.9375rem] leading-7 text-zinc-400 max-w-xl mx-auto lg:mx-0 animate-fade-up [animation-delay:160ms]">
                 {profileStatus === 'error' ? profileError : profile?.hero_summary}
@@ -149,7 +178,13 @@ export default function HeroSlider() {
             </div>
 
             {/* Social links */}
-            {socialLinks.length > 0 && (
+            {profileStatus === 'loading' ? (
+              <LoadingStatus className="mt-8 flex justify-center gap-4 lg:justify-start">
+                <div aria-hidden="true" className="h-4 w-20 animate-pulse rounded-full bg-zinc-200 dark:bg-zinc-800" />
+                <div aria-hidden="true" className="h-4 w-20 animate-pulse rounded-full bg-zinc-200 dark:bg-zinc-800" />
+                <div aria-hidden="true" className="h-4 w-20 animate-pulse rounded-full bg-zinc-200 dark:bg-zinc-800" />
+              </LoadingStatus>
+            ) : socialLinks.length > 0 && (
               <div className="mt-8 flex justify-center gap-4 lg:justify-start animate-fade-up [animation-delay:320ms]">
                 {socialLinks.map(({ label, href, Icon }, index) => (
                   <span key={label} className="contents">
