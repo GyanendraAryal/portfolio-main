@@ -78,6 +78,7 @@ export default function Footer() {
           <div>
             <Link
               to="/"
+              onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
               className="inline-flex items-center gap-0.5 mb-4 min-h-[1.5rem]"
             >
               <span className="text-lg font-bold text-white tracking-tight">
