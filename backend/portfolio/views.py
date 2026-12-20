@@ -1,4 +1,5 @@
 import hashlib
+import hmac
 import json
 import logging
 
@@ -33,13 +34,10 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 def _enqueue_index_job(content_hash: str) -> None:
-    """Insert a pending indexing job unless one already exists for this hash."""
-    exists = ResumeIndexJob.objects.filter(
-        content_hash=content_hash,
-        status__in=('pending', 'running'),
-    ).exists()
-    if not exists:
-        ResumeIndexJob.objects.create(content_hash=content_hash, status='pending')
+    """Delegate to the shared outbox helper."""
+    from .chatbot.indexer import enqueue_index_job
+
+    enqueue_index_job(content_hash)
 
 
 # ---------------------------------------------------------------------------
@@ -48,7 +46,7 @@ def _enqueue_index_job(content_hash: str) -> None:
 
 @require_GET
 def resume_file(request, file_path):
-    resume = Resume.objects.order_by("-created_at").first()
+    resume = Resume.objects.filter(is_active=True).order_by("-created_at").first()
     if resume is None or not resume.content:
         raise Http404("Resume file not found.")
     response = HttpResponse(bytes(resume.content), content_type="application/pdf")
@@ -175,7 +173,10 @@ class ResumeUploadView(APIView):
             # Belt-and-suspenders: Python-side outbox insert in the same transaction.
             # The Postgres trigger on portfolio_resume is the fallback.
             if resume.content_hash and resume.is_active:
-                _enqueue_index_job(resume.content_hash)
+                from .chatbot.indexer import enqueue_index_job, schedule_resume_indexing
+
+                enqueue_index_job(resume.content_hash)
+                schedule_resume_indexing()
 
         return Response(
             ResumeSerializer(resume).data,
@@ -239,7 +240,7 @@ class ChatView(APIView):
         description="Stream a chat response from the AI resume assistant.",
     )
     def post(self, request):
-        from .chatbot.graph import get_graph
+        from .chatbot.graph import stream_chat_events
         from .chatbot.rate_limiter import RateLimiter
 
         serializer = ChatRequestSerializer(data=request.data)
@@ -269,24 +270,10 @@ class ChatView(APIView):
             response['X-RateLimit-Remaining'] = str(remaining)
             return response
 
-        graph = get_graph()
-
         def token_stream():
             try:
-                for chunk in graph.stream(
-                    {"message": message, "session_id": session_id},
-                    config={"configurable": {"thread_id": session_id}},
-                    stream_mode="values",
-                ):
-                    token = chunk.get("streaming_token")
-                    if token:
-                        yield f'data: {json.dumps({"token": token})}\n\n'
-                # Final message
-                final_answer = chunk.get("answer", "")
-                if final_answer and not chunk.get("streaming_token"):
-                    # Non-streaming fallback: send full answer in one chunk
-                    yield f'data: {json.dumps({"token": final_answer})}\n\n'
-                yield f'data: {json.dumps({"done": True})}\n\n'
+                for event in stream_chat_events(message=message, session_id=session_id):
+                    yield f'data: {json.dumps(event)}\n\n'
             except Exception as exc:
                 logger.error("Chat stream error: %s", exc, exc_info=True)
                 yield f'data: {json.dumps({"error": "Assistant is temporarily unavailable. Please try again."})}\n\n'
@@ -319,7 +306,8 @@ class CronResumeIndexView(APIView):
             )
 
         auth_header = request.headers.get('Authorization', '')
-        if auth_header != f'Bearer {cron_secret}':
+        expected_header = f'Bearer {cron_secret}'
+        if not hmac.compare_digest(auth_header, expected_header):
             return Response({"error": "Forbidden."}, status=status.HTTP_403_FORBIDDEN)
 
         from django.core.management import call_command

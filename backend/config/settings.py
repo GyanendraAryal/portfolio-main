@@ -174,10 +174,19 @@ if not DEBUG:
 
 # ── CHATBOT ───────────────────────────────────────────────────────────────
 GROQ_API_KEY = config("GROQ_API_KEY", default="")
+GROQ_MODEL = config("GROQ_MODEL", default="openai/gpt-oss-120b")
 HF_API_TOKEN = config("HF_API_TOKEN", default="")
-QDRANT_URL = config("QDRANT_URL", default="")
-QDRANT_API_KEY = config("QDRANT_API_KEY", default="")
-QDRANT_COLLECTION = config("QDRANT_COLLECTION", default="resume_chunks")
+HF_EMBEDDING_MODEL = config(
+    "HF_EMBEDDING_MODEL",
+    default="sentence-transformers/all-MiniLM-L6-v2",
+)
+PINECONE_API_KEY = config("PINECONE_API_KEY", default="")
+PINECONE_INDEX_NAME = config("PINECONE_INDEX_NAME", default="")
+PINECONE_NAMESPACE_PREFIX = config("PINECONE_NAMESPACE_PREFIX", default="")
+CHAT_SIMILARITY_THRESHOLD = config("CHAT_SIMILARITY_THRESHOLD", default=0.30, cast=float)
+CHAT_TOP_K = config("CHAT_TOP_K", default=5, cast=int)
+AUTO_INDEX_ON_UPLOAD = config("AUTO_INDEX_ON_UPLOAD", default=True, cast=bool)
+RESUME_INDEX_STALE_MINUTES = config("RESUME_INDEX_STALE_MINUTES", default=10, cast=int)
 CRON_SECRET = config("CRON_SECRET", default="")
 VISITOR_HASH_SECRET = config("VISITOR_HASH_SECRET", default="change-me-in-production")
 CHAT_RATE_LIMIT_DAILY = config("CHAT_RATE_LIMIT_DAILY", default=15, cast=int)

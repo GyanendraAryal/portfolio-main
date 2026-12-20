@@ -27,8 +27,10 @@ whitenoise==6.9.0
 # ── Chatbot ───────────────────────────────────────────────────────────────────
 langchain-core==0.3.65
 langchain-groq==0.3.2
+langchain-text-splitters==0.3.8
 langgraph==0.4.8
 langgraph-checkpoint==2.0.26
 huggingface-hub==1.33.0
-qdrant-client==1.14.3
+sentence-transformers==6.3.0
+pinecone==6.0.2
 pypdf==5.5.0

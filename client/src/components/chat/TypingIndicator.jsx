@@ -12,9 +12,8 @@ export default function TypingIndicator() {
       {[0, 1, 2].map((i) => (
         <span
           key={i}
-          className="w-2 h-2 rounded-full bg-orange-400 opacity-60"
+          className="h-2 w-2 rounded-full bg-orange-400 opacity-60 motion-safe:animate-[chatDot_1.2s_ease-in-out_infinite] motion-reduce:opacity-100"
           style={{
-            animation: 'chatDot 1.2s ease-in-out infinite',
             animationDelay: `${i * 0.2}s`,
           }}
         />

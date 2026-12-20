@@ -1,7 +1,13 @@
 import hashlib
+import logging
 
+from django.conf import settings
 from django.db import models
+from django.db.models.signals import post_delete
+from django.dispatch import receiver
 import cloudinary.uploader
+
+logger = logging.getLogger(__name__)
 
 
 class PortfolioImage(models.Model):
@@ -131,3 +137,43 @@ class ChatRateEntry(models.Model):
 
     def __str__(self):
         return f"Rate({self.visitor_hash[:12]}) daily={self.daily_count}"
+
+
+@receiver(post_delete, sender=Resume)
+def _cleanup_deleted_resume_index(sender, instance, **kwargs):
+    """
+    When the active resume is deleted, clear the active index pointer,
+    cancel pending jobs for its hash, invalidate cached answers, and
+    best-effort remove its vectors from Pinecone.
+    """
+    if not instance.is_active:
+        return
+
+    if Resume.objects.filter(is_active=True).exists():
+        return
+
+    deleted_hash = instance.content_hash or ""
+    if deleted_hash:
+        ResumeIndexJob.objects.filter(
+            content_hash=deleted_hash,
+            status__in=("pending", "running"),
+        ).update(status="failed", last_error="Resume deleted before indexing completed.")
+
+    ResumeIndexState.objects.filter(pk=1, active_version=deleted_hash).update(
+        active_version="",
+        status="idle",
+        last_error="",
+    )
+
+    if deleted_hash:
+        from .chatbot.cache import invalidate_version
+
+        invalidate_version(deleted_hash)
+
+        if getattr(settings, "PINECONE_API_KEY", "") and getattr(settings, "PINECONE_INDEX_NAME", ""):
+            try:
+                from .chatbot.pinecone_store import delete_version_points
+
+                delete_version_points(deleted_hash)
+            except Exception as exc:
+                logger.warning("Failed to delete Pinecone vectors for deleted resume: %s", exc)

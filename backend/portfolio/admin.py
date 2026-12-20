@@ -1,22 +1,13 @@
-from django.contrib import admin
+from django.contrib import admin, messages
 from django import forms
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.urls import reverse
 from django.utils.html import format_html
 
+from .chatbot.indexer import enqueue_index_job, schedule_resume_indexing
 from .models import Contact, PortfolioImage, Resume, ResumeIndexJob, ResumeIndexState
 from .validators import get_resume_file_error
-
-
-def _enqueue_index_job(content_hash: str) -> None:
-    """Insert a pending indexing job unless one already exists for this hash."""
-    exists = ResumeIndexJob.objects.filter(
-        content_hash=content_hash,
-        status__in=('pending', 'running'),
-    ).exists()
-    if not exists:
-        ResumeIndexJob.objects.create(content_hash=content_hash, status='pending')
 
 
 @admin.register(PortfolioImage)
@@ -104,7 +95,21 @@ class ResumeAdmin(admin.ModelAdmin):
             super().save_model(request, obj, form, change)
             # Belt-and-suspenders Python outbox insert; the Postgres trigger is the fallback.
             if obj.content_hash and obj.is_active:
-                _enqueue_index_job(obj.content_hash)
+                enqueue_index_job(obj.content_hash)
+                started = schedule_resume_indexing()
+                if started:
+                    messages.info(
+                        request,
+                        "Resume indexing started in the background. Check 'Resume Index State' for status.",
+                        fail_silently=True,
+                    )
+                else:
+                    messages.warning(
+                        request,
+                        "Resume saved, but auto-indexing was skipped "
+                        "(check PINECONE_API_KEY / PINECONE_INDEX_NAME / AUTO_INDEX_ON_UPLOAD).",
+                        fail_silently=True,
+                    )
 
     def get_fields(self, request, obj=None):
         fields = list(super().get_fields(request, obj))

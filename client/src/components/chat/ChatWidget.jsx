@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, useEffect, useRef } from 'react'
 import { MessageCircle, X } from 'lucide-react'
 import useChat from '../../hooks/useChat'
 
@@ -7,11 +7,18 @@ const ChatPanel = lazy(() => import('./ChatPanel'))
 
 export default function ChatWidget() {
   const { isOpen, openChat, closeChat } = useChat()
+  const launcherRef = useRef(null)
+  const wasOpenRef = useRef(false)
+
+  useEffect(() => {
+    if (wasOpenRef.current && !isOpen) launcherRef.current?.focus()
+    wasOpenRef.current = isOpen
+  }, [isOpen])
 
   return (
     <>
-      {/* Floating launcher button */}
       <button
+        ref={launcherRef}
         onClick={isOpen ? closeChat : openChat}
         aria-label={isOpen ? 'Close resume assistant' : 'Open resume assistant'}
         aria-expanded={isOpen}
@@ -32,7 +39,6 @@ export default function ChatWidget() {
         }
       </button>
 
-      {/* Chat panel — rendered in a portal-like manner at the bottom of the tree */}
       {isOpen && (
         <Suspense fallback={null}>
           <ChatPanel />

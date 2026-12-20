@@ -1,22 +1,32 @@
 """
 Resume chunker — extracts text from PDF bytes and splits into
-semantically meaningful chunks (one per section / experience entry / project).
+LangChain Document objects using section-aware splitting plus
+RecursiveCharacterTextSplitter so no chunk exceeds the embedding
+model's token window.
 
-Uses pypdf (pure Python, no external binary dependency).
+Uses pypdf (pure Python, no external binary dependency) and
+langchain-text-splitters.
 """
 
 from __future__ import annotations
 
 import io
 import re
-from dataclasses import dataclass, field
-from typing import Iterator
+import uuid
+
+from langchain_core.documents import Document
+from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 try:
     from pypdf import PdfReader
 except ImportError:  # pragma: no cover
     raise ImportError("pypdf is required: pip install pypdf")
 
+
+# all-MiniLM-L6-v2 has a 256-token (~1000 char) sequence limit.
+DEFAULT_CHUNK_SIZE = 900
+DEFAULT_CHUNK_OVERLAP = 150
+MIN_CHUNK_CHARS = 30
 
 # Section heading patterns (case-insensitive).
 # Order matters — more specific patterns first.
@@ -35,6 +45,13 @@ _SECTION_PATTERNS = [
     re.compile(r"^\s*(volunteer|community)\s*$", re.I),
 ]
 
+# Date-range pattern: e.g. "Jan 2021 – Present", "2019 - 2022", "03/2020 – 06/2021"
+_DATE_RANGE = re.compile(
+    r"\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|\d{4})[^\n]{0,30}"
+    r"(–|-|—|to)\s*(present|\d{4}|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)",
+    re.I,
+)
+
 
 def _is_section_heading(line: str) -> bool:
     stripped = line.strip()
@@ -43,35 +60,39 @@ def _is_section_heading(line: str) -> bool:
     return any(p.match(stripped) for p in _SECTION_PATTERNS)
 
 
-@dataclass
-class ResumeChunk:
-    section: str
-    text: str
-    index: int          # position within section (0-based)
-    metadata: dict = field(default_factory=dict)
-
-
 def extract_text_from_pdf(content: bytes) -> str:
     """Extract plain text from PDF bytes using pypdf."""
     reader = PdfReader(io.BytesIO(content))
-    pages = []
-    for page in reader.pages:
-        text = page.extract_text() or ""
-        pages.append(text)
+    pages = [page.extract_text() or "" for page in reader.pages]
     return "\n".join(pages)
 
 
-def chunk_resume(content: bytes, resume_version: str) -> list[ResumeChunk]:
+def document_id(doc: Document) -> str:
     """
-    Parse raw PDF bytes into a list of ResumeChunks.
+    Deterministic UUID v5 for a chunk Document.
+    Ensures re-indexing the same resume version is completely idempotent in Pinecone.
+    """
+    meta = doc.metadata
+    key = f"{meta['resume_version']}:{meta['section']}:{meta['chunk_index']}"
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, f"portfolio-resume://{key}"))
+
+
+def chunk_resume(
+    content: bytes,
+    resume_version: str,
+    chunk_size: int = DEFAULT_CHUNK_SIZE,
+    chunk_overlap: int = DEFAULT_CHUNK_OVERLAP,
+) -> list[Document]:
+    """
+    Parse raw PDF bytes into a list of LangChain Documents.
 
     Strategy:
-    - Extract all text from the PDF.
-    - Split into lines; detect section headings.
-    - Accumulate lines into sections.
-    - Within 'experience' and 'projects' sections, further split on
-      date-range patterns to isolate individual entries.
-    - Skip chunks that are too short to be meaningful (< 30 chars).
+    - Extract text from the PDF with pypdf.
+    - Group lines by resume section heading.
+    - Within experience / project sections, split entries on date-range patterns.
+    - Apply RecursiveCharacterTextSplitter to any oversized section/entry so
+      embeddings are never silently truncated by the model's context window.
+    - Prefix each chunk with its section metadata for reliable filtering.
     """
     raw_text = extract_text_from_pdf(content)
     lines = raw_text.splitlines()
@@ -82,49 +103,58 @@ def chunk_resume(content: bytes, resume_version: str) -> list[ResumeChunk]:
     for line in lines:
         if _is_section_heading(line):
             current_section = line.strip().lower()
-            if current_section not in sections:
-                sections[current_section] = []
+            sections.setdefault(current_section, [])
         else:
-            if current_section not in sections:
-                sections[current_section] = []
-            sections[current_section].append(line)
+            sections.setdefault(current_section, []).append(line)
 
-    chunks: list[ResumeChunk] = []
+    splitter = RecursiveCharacterTextSplitter(
+        chunk_size=chunk_size,
+        chunk_overlap=chunk_overlap,
+        separators=["\n\n", "\n", ". ", " ", ""],
+        length_function=len,
+    )
+
+    documents: list[Document] = []
+    global_idx = 0
+
     for section_name, section_lines in sections.items():
-        sub_chunks = _split_section(section_name, section_lines)
-        for idx, text in enumerate(sub_chunks):
-            text = text.strip()
-            if len(text) < 30:
+        sub_blocks = _split_section(section_name, section_lines)
+        for block in sub_blocks:
+            block = block.strip()
+            if len(block) < MIN_CHUNK_CHARS:
                 continue
-            chunks.append(ResumeChunk(
-                section=section_name,
-                text=text,
-                index=idx,
-                metadata={"resume_version": resume_version, "section": section_name},
-            ))
 
-    return chunks
+            parts = splitter.split_text(block) if len(block) > chunk_size else [block]
+            for part in parts:
+                part = part.strip()
+                if len(part) < MIN_CHUNK_CHARS:
+                    continue
+                documents.append(
+                    Document(
+                        page_content=part,
+                        metadata={
+                            "source": "resume.pdf",
+                            "resume_version": resume_version,
+                            "section": section_name,
+                            "chunk_index": global_idx,
+                        },
+                    )
+                )
+                global_idx += 1
 
-
-# Date-range pattern: e.g. "Jan 2021 – Present", "2019 - 2022", "03/2020 – 06/2021"
-_DATE_RANGE = re.compile(
-    r"\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|\d{4})[^\n]{0,30}"
-    r"(–|-|to)\s*(present|\d{4}|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)",
-    re.I,
-)
+    return documents
 
 
 def _split_section(section_name: str, lines: list[str]) -> list[str]:
     """
     For experience / project sections, split on date-range lines to isolate entries.
-    For other sections, return the whole section as one chunk (possibly split by blank lines).
+    For other sections, split on double blank lines.
     """
     text = "\n".join(lines)
 
     if any(kw in section_name for kw in ("experience", "employment", "history", "project")):
         return _split_on_dates(text)
 
-    # Split on double blank lines to separate subsections
     parts = re.split(r"\n{2,}", text)
     return [p.strip() for p in parts if p.strip()]
 

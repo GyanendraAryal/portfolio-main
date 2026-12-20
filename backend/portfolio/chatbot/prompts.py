@@ -1,13 +1,14 @@
 """
-Stable system prompt for the resume chatbot.
+Stable system prompt and LangChain ChatPromptTemplate for the resume chatbot.
 
 Kept in a single module so the byte-content never drifts between requests,
 which maximises any provider-side prefix-caching benefit.
-
-NOTE: Groq's openai/gpt-oss-120b does not currently expose a documented
-prompt-caching API, so savings here are app-side (avoids re-sending large
-prompts if the provider caches implicitly). We document this honestly.
 """
+
+from __future__ import annotations
+
+from langchain_core.documents import Document
+from langchain_core.prompts import ChatPromptTemplate
 
 SYSTEM_PROMPT = """You are a helpful, professional AI assistant for a personal portfolio website.
 Your ONLY job is to answer questions about the person whose resume is provided below.
@@ -27,6 +28,21 @@ STRICT RULES — follow every one without exception:
 Resume context:
 {context}
 """
+
+RAG_PROMPT = ChatPromptTemplate.from_messages([
+    ("system", SYSTEM_PROMPT),
+    ("human", "{question}"),
+])
+
+
+def format_docs(docs: list[Document]) -> str:
+    """Format retrieved LangChain Documents into a structured prompt context."""
+    parts = []
+    for doc in docs:
+        section = str(doc.metadata.get("section", "Resume")).title()
+        parts.append(f"[{section}]\n{doc.page_content}")
+    return "\n\n---\n\n".join(parts)
+
 
 # A short "no context" response sent when the index is unavailable.
 INDEX_UNAVAILABLE_RESPONSE = (
