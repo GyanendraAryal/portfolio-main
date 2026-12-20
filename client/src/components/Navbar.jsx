@@ -45,6 +45,8 @@ export default function Navbar() {
         : "text-zinc-400 hover:text-white hover:bg-white/5"
     }`;
 
+  const scrollToHome = () => window.scrollTo({ top: 0, behavior: "smooth" });
+
   return (
     <>
       <nav
@@ -58,6 +60,7 @@ export default function Navbar() {
           {/* Wordmark */}
           <Link
             to="/"
+            onClick={scrollToHome}
             className="flex items-baseline gap-0.5 shrink-0 focus-visible:outline-offset-4"
             aria-label="Portfolio home"
           >
@@ -75,6 +78,7 @@ export default function Navbar() {
               <li key={item.path} className="relative group">
                 <NavLink
                   to={item.path}
+                  onClick={item.path === "/" ? scrollToHome : undefined}
                   end={item.path === "/"}
                   className={desktopLink}
                 >
@@ -150,7 +154,10 @@ export default function Navbar() {
             <div className="flex items-center justify-between px-5 h-14 border-b border-white/8 shrink-0">
               <Link
                 to="/"
-                onClick={() => setOpen(false)}
+                onClick={() => {
+                  setOpen(false);
+                  scrollToHome();
+                }}
                 className="flex items-baseline gap-0.5"
               >
                 <span className="text-[1rem] font-bold text-white">
@@ -175,6 +182,7 @@ export default function Navbar() {
                 <NavLink
                   key={item.path}
                   to={item.path}
+                  onClick={item.path === "/" ? scrollToHome : undefined}
                   end={item.path === "/"}
                   className={mobileLink}
                 >
