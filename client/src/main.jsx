@@ -1,6 +1,6 @@
 import { lazy, Suspense } from 'react'
 import { createRoot } from 'react-dom/client'
-import { createBrowserRouter, createRoutesFromElements, Route, RouterProvider } from 'react-router-dom'
+import { createBrowserRouter, createRoutesFromElements, Outlet, Route, RouterProvider, ScrollRestoration } from 'react-router-dom'
 import './index.css'
 import App from './App'
 import PageWrapper from './animate/PageWrapper'
@@ -29,9 +29,18 @@ const wrap = (Component) => (
   </Suspense>
 )
 
+function RootLayout() {
+  return (
+    <>
+      <ScrollRestoration />
+      <Outlet />
+    </>
+  )
+}
+
 const router = createBrowserRouter(
   createRoutesFromElements(
-    <>
+    <Route element={<RootLayout />}>
       <Route path='/admin/login' element={wrap(AdminLoginPage)} />
       <Route path='/' element={<App />}>
         <Route path='' element={wrap(Home)} />
@@ -48,7 +57,7 @@ const router = createBrowserRouter(
         <Route path='contacts' element={wrap(ContactsPage)} />
         <Route path='settings' element={wrap(SettingsPage)} />
       </Route>
-    </>
+    </Route>
   )
 )
 
